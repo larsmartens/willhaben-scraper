@@ -1,0 +1,27 @@
+# Required check gate, test half (nur Syntax); the status comes from gate-urteil.yml.
+name: gate
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: gate-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { fetch-depth: 0 }
+      - name: Prüfbefehl
+        env:
+          # A pull request checks out its merge commit onto the current base branch; HEAD^1 is that base.
+          # pull_request.base.sha stays at the base of the opening event and would count newer base commits.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          set -o pipefail
+          git diff --name-only -z --diff-filter=d "$BASE" HEAD > "$RUNNER_TEMP/geaendert" && xargs -0 -r bash -c 'rc=0; for f; do case "$f" in *.py) python3 -m py_compile "$f" ;; *.sh) bash -n "$f" ;; *tsconfig*.json|*jsconfig*.json|.vscode/*) continue ;; *.json) python3 -m json.tool "$f" >/dev/null ;; *.js|*.mjs|*.cjs) node --check "$f" ;; *) continue ;; esac || { echo "Syntaxfehler: $f"; rc=1; }; done; exit $rc' _ < "$RUNNER_TEMP/geaendert"
